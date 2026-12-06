@@ -10,6 +10,8 @@ A [BepInEx](https://github.com/BepInEx/BepInEx) mod for **Hollow Knight: Silkson
 - An arrow at the screen edge (→ ↗ ↑ …) that points to the correct door when it's off screen
 - A status line in the top-left corner that shows how many correct doors are left
 - Press **F8** to turn the guide on or off while you play
+- Hides itself while the game is paused, while you change rooms, and while the map or inventory is open
+- Turns itself off safely after a game update that breaks it, instead of crashing or flooding the log
 - Doesn't patch game code. The mod only reads game state and draws on top of the screen.
 
 ## How it works
@@ -45,6 +47,7 @@ The config file `BepInEx/config/com.mistwayfinder.silksong.cfg` is created the f
 |---|---|---|
 | `Enabled` | `true` | Turns the guide on or off |
 | `ShowStatus` | `true` | Shows how many correct doors are left |
+| `HideWhenNotPlaying` | `true` | Hides the markers while the game is paused, changing rooms, in a cutscene, or while your controls are locked (map, inventory, dialogue) |
 | `ToggleKey` | `F8` | Key that turns the guide on or off in game |
 
 ## Building from source
@@ -75,5 +78,5 @@ BepInEx 5 only accepts plain `X.Y.Z` plugin versions. CI uses the full version, 
 
 ## Known limitations
 
-- Game updates can rename or remove `MazeController` and its methods. If that happens, the mod must be updated.
-- The markers use `Camera.main` and Unity's IMGUI, so they're drawn on top of everything, including the pause menu.
+- Game updates can rename or remove `MazeController` and its methods. If that happens, the mod logs one error to `BepInEx/LogOutput.log` and turns itself off until it is updated.
+- The game has no public flag for "map open" or "inventory open". The mod hides the markers while your controls are locked instead, so they also hide during dialogue and other moments when you can't move.

@@ -8,9 +8,15 @@ namespace MistWayFinder
 {
     /// <summary>
     /// Points at the correct exit(s) of The Mist maze, so the Needolin is not needed
-    /// to make the moths show the way. Reads the answer straight from the game's
-    /// <see cref="MazeController"/>, which picks the correct doors when a room loads.
+    /// to make the moths show the way. The answer comes from the game's MazeController
+    /// (see <see cref="GameBridge"/>), which picks the correct doors when a room loads.
     /// </summary>
+    /// <remarks>
+    /// This class must not mention any game type (MazeController, HeroController, ...)
+    /// in its fields or signatures. If a game update removes one of them, only the
+    /// <see cref="GameBridge"/> calls fail, and the plugin can catch that and switch
+    /// itself off instead of failing to load or throwing every frame.
+    /// </remarks>
     [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
     public class MistWayFinderPlugin : BaseUnityPlugin
     {
@@ -19,19 +25,30 @@ namespace MistWayFinder
 
         private ConfigEntry<bool> _enabled;
         private ConfigEntry<bool> _showStatus;
+        private ConfigEntry<bool> _hideWhenNotPlaying;
         private ConfigEntry<KeyboardShortcut> _toggleKey;
 
         private readonly List<Transform> _correctDoors = new List<Transform>();
-        private MazeController _maze;
+        private bool _inMaze;
+        private int _correctDoorsLeft;
+        private bool _gameplayActive;
         private float _nextRefresh;
+
         private bool _keyInputBroken;
+        private bool _apiBroken;
+        private bool _runtimeErrorLogged;
+
         private GUIStyle _markerStyle;
+        private GUIStyle _shadowStyle;
         private GUIStyle _statusStyle;
 
         private void Awake()
         {
             _enabled = Config.Bind("General", "Enabled", true, "Show the way out in The Mist.");
             _showStatus = Config.Bind("General", "ShowStatus", true, "Show a status line with how many correct doors are left.");
+            _hideWhenNotPlaying = Config.Bind("General", "HideWhenNotPlaying", true,
+                "Hide the markers while the game is paused, changing rooms, in a cutscene, " +
+                "or while your controls are locked (map, inventory, dialogue).");
             _toggleKey = Config.Bind("General", "ToggleKey", new KeyboardShortcut(KeyCode.F8), "Key that turns the guide on and off.");
             Logger.LogInfo($"{MyPluginInfo.PLUGIN_NAME} {MyPluginInfo.PLUGIN_VERSION} loaded.");
         }
@@ -40,10 +57,52 @@ namespace MistWayFinder
         {
             HandleToggleKey();
 
-            if (Time.unscaledTime < _nextRefresh)
+            if (_apiBroken || !_enabled.Value)
                 return;
-            _nextRefresh = Time.unscaledTime + RefreshInterval;
-            RefreshDoors();
+
+            try
+            {
+                _gameplayActive = !_hideWhenNotPlaying.Value || GameBridge.IsGameplayActive();
+
+                if (Time.unscaledTime >= _nextRefresh)
+                {
+                    _nextRefresh = Time.unscaledTime + RefreshInterval;
+                    _inMaze = GameBridge.TryReadMaze(_correctDoors, out _correctDoorsLeft);
+                }
+
+                _runtimeErrorLogged = false;
+            }
+            catch (Exception e) when (IsApiMismatch(e))
+            {
+                _apiBroken = true;
+                ClearState();
+                Logger.LogError(
+                    "The game's maze code has changed (probably a game update), so the guide is now off. " +
+                    $"Check for a newer version of {MyPluginInfo.PLUGIN_NAME}. Details: {e.GetType().Name}: {e.Message}");
+            }
+            catch (Exception e)
+            {
+                ClearState();
+                if (!_runtimeErrorLogged)
+                {
+                    _runtimeErrorLogged = true;
+                    Logger.LogWarning($"Could not read the maze state, will keep trying: {e}");
+                }
+            }
+        }
+
+        private static bool IsApiMismatch(Exception e)
+        {
+            return e is MissingMemberException // MissingMethodException, MissingFieldException
+                || e is TypeLoadException
+                || e is System.IO.FileNotFoundException;
+        }
+
+        private void ClearState()
+        {
+            _inMaze = false;
+            _gameplayActive = false;
+            _correctDoors.Clear();
         }
 
         private void HandleToggleKey()
@@ -55,6 +114,8 @@ namespace MistWayFinder
                 if (_toggleKey.Value.IsDown())
                 {
                     _enabled.Value = !_enabled.Value;
+                    if (!_enabled.Value)
+                        ClearState();
                     Logger.LogInfo($"Guide {(_enabled.Value ? "on" : "off")}.");
                 }
             }
@@ -66,33 +127,16 @@ namespace MistWayFinder
             }
         }
 
-        private void RefreshDoors()
-        {
-            _correctDoors.Clear();
-            _maze = null;
-
-            MazeController maze = MazeController.NewestInstance;
-            if (maze == null || !maze.isActiveAndEnabled || !maze.IsDoorLinkComplete)
-                return;
-
-            _maze = maze;
-            foreach (TransitionPoint door in maze.EnumerateCorrectDoors())
-            {
-                if (door != null)
-                    _correctDoors.Add(door.transform);
-            }
-        }
-
         private void OnGUI()
         {
-            if (!_enabled.Value || _maze == null)
+            if (!_enabled.Value || _apiBroken || !_inMaze || !_gameplayActive)
                 return;
 
             EnsureStyles();
 
             if (_showStatus.Value)
             {
-                string status = $"The Mist  |  correct doors left: {_maze.CorrectDoorsLeft}";
+                string status = $"The Mist  |  correct doors left: {_correctDoorsLeft}";
                 GUI.Label(new Rect(16, 16, 600, 30), status, _statusStyle);
             }
 
@@ -135,7 +179,7 @@ namespace MistWayFinder
             }
 
             var rect = new Rect(gui.x - 80f, gui.y - 30f, 160f, 60f);
-            GUI.Label(new Rect(rect.x + 2, rect.y + 2, rect.width, rect.height), text, ShadowOf(_markerStyle));
+            GUI.Label(new Rect(rect.x + 2, rect.y + 2, rect.width, rect.height), text, _shadowStyle);
             GUI.Label(rect, text, _markerStyle);
         }
 
@@ -158,18 +202,6 @@ namespace MistWayFinder
             return arrows[i];
         }
 
-        private GUIStyle _shadowStyle;
-
-        private GUIStyle ShadowOf(GUIStyle style)
-        {
-            if (_shadowStyle == null)
-            {
-                _shadowStyle = new GUIStyle(style);
-                _shadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.8f);
-            }
-            return _shadowStyle;
-        }
-
         private void EnsureStyles()
         {
             if (_markerStyle != null)
@@ -182,6 +214,9 @@ namespace MistWayFinder
                 alignment = TextAnchor.MiddleCenter,
             };
             _markerStyle.normal.textColor = new Color(1f, 0.85f, 0.3f);
+
+            _shadowStyle = new GUIStyle(_markerStyle);
+            _shadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.8f);
 
             _statusStyle = new GUIStyle(GUI.skin.label)
             {
