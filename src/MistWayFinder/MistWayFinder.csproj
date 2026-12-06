@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>MistWayFinder</AssemblyName>
+    <RootNamespace>MistWayFinder</RootNamespace>
+    <Product>The Mist WayFinder</Product>
+    <Description>Shows the correct exit in The Mist maze without playing the Needolin.</Description>
+    <Version>0.1.0</Version>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <BepInExPluginGuid>com.mistwayfinder.silksong</BepInExPluginGuid>
+    <BepInExPluginName>The Mist WayFinder</BepInExPluginName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.PluginInfoProps" Version="2.*" PrivateAssets="all" />
+    <PackageReference Include="UnityEngine.Modules" Version="6000.0.50" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="Silksong.GameLibs" Version="1.2.0-silksong1.0.30000" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- Optional: local install. Create SilksongPath.props next to this file (git-ignored) with
+       <Project><PropertyGroup><SilksongPath>C:\...\Hollow Knight Silksong</SilksongPath></PropertyGroup></Project> -->
+  <Import Project="SilksongPath.props" Condition="Exists('SilksongPath.props')" />
+
+  <Target Name="CopyToGame" AfterTargets="Build" Condition="'$(SilksongPath)' != '' And Exists('$(SilksongPath)\BepInEx\plugins')">
+    <MakeDir Directories="$(SilksongPath)\BepInEx\plugins\MistWayFinder" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(SilksongPath)\BepInEx\plugins\MistWayFinder" />
+    <Message Importance="high" Text="MistWayFinder copied to $(SilksongPath)\BepInEx\plugins\MistWayFinder" />
+  </Target>
+
+</Project>
